@@ -1,0 +1,99 @@
+version: '3.8'
+
+services:
+  balkan-fv-postgres:
+    image: postgres:15-alpine
+    container_name: balkan-fv-postgres
+    environment:
+      POSTGRES_DB: balkan_filevault
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+    ports:
+      - "5433:5432"  # Changed from 5432 to avoid conflict
+    volumes:
+      - balkan_fv_postgres_data:/var/lib/postgresql/data
+      - ./backend/internal/database/migrations:/docker-entrypoint-initdb.d
+    networks:
+      - balkan-fv-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  balkan-fv-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: balkan-fv/backend:latest
+    container_name: balkan-fv-backend
+    ports:
+      - "8081:8080"  # Changed from 8080 to avoid conflict
+    environment:
+      DATABASE_URL: postgresql://postgres:password@balkan-fv-postgres:5432/balkan_filevault?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:-your-secret-key-balkan}
+      PORT: 8080
+      STORAGE_PATH: /app/storage/files
+    volumes:
+      - balkan_fv_storage:/app/storage
+      - ./backend:/app:cached  # For development hot reload
+    networks:
+      - balkan-fv-network
+    depends_on:
+      balkan-fv-postgres:
+        condition: service_healthy
+
+  balkan-fv-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: balkan-fv/frontend:latest
+    container_name: balkan-fv-frontend
+    ports:
+      - "3001:3000"  # Changed from 3000 to avoid conflict
+    environment:
+      VITE_API_URL: http://localhost:8081/api/v1
+    networks:
+      - balkan-fv-network
+    volumes:
+      - ./frontend:/app:cached  # For development hot reload
+      - /app/node_modules  # Prevent node_modules from being overwritten
+    depends_on:
+      - balkan-fv-backend
+
+  balkan-fv-redis:
+    image: redis:7-alpine
+    container_name: balkan-fv-redis
+    ports:
+      - "6380:6379"  # Changed from 6379 to avoid conflict
+    volumes:
+      - balkan_fv_redis_data:/data
+    networks:
+      - balkan-fv-network
+    command: redis-server --appendonly yes
+
+  balkan-fv-nginx:
+    image: nginx:alpine
+    container_name: balkan-fv-nginx
+    ports:
+      - "8090:80"  # Changed from 80 to avoid conflict
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      - balkan-fv-network
+    depends_on:
+      - balkan-fv-backend
+      - balkan-fv-frontend
+
+volumes:
+  balkan_fv_postgres_data:
+    name: balkan_fv_postgres_data
+  balkan_fv_redis_data:
+    name: balkan_fv_redis_data
+  balkan_fv_storage:
+    name: balkan_fv_storage
+
+networks:
+  balkan-fv-network:
+    name: balkan-fv-network
+    driver: bridge

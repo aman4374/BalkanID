@@ -1,0 +1,79 @@
+version: '3.8'
+
+services:
+  balkan-fv-postgres-prod:
+    image: postgres:15-alpine
+    container_name: balkan-fv-postgres-prod
+    environment:
+      POSTGRES_DB: balkan_filevault_prod
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - balkan_fv_postgres_prod_data:/var/lib/postgresql/data
+    networks:
+      - balkan-fv-prod-network
+    restart: unless-stopped
+
+  balkan-fv-backend-prod:
+    image: balkan-fv/backend:${VERSION:-latest}
+    container_name: balkan-fv-backend-prod
+    environment:
+      DATABASE_URL: postgresql://${DB_USER}:${DB_PASSWORD}@balkan-fv-postgres-prod:5432/balkan_filevault_prod?sslmode=require
+      JWT_SECRET: ${JWT_SECRET}
+      PORT: 8080
+      ENV: production
+    volumes:
+      - balkan_fv_storage_prod:/app/storage
+    networks:
+      - balkan-fv-prod-network
+    depends_on:
+      - balkan-fv-postgres-prod
+    restart: unless-stopped
+
+  balkan-fv-frontend-prod:
+    image: balkan-fv/frontend:${VERSION:-latest}
+    container_name: balkan-fv-frontend-prod
+    networks:
+      - balkan-fv-prod-network
+    depends_on:
+      - balkan-fv-backend-prod
+    restart: unless-stopped
+
+  balkan-fv-nginx-prod:
+    image: nginx:alpine
+    container_name: balkan-fv-nginx-prod
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    networks:
+      - balkan-fv-prod-network
+    depends_on:
+      - balkan-fv-backend-prod
+      - balkan-fv-frontend-prod
+    restart: unless-stopped
+
+  balkan-fv-redis-prod:
+    image: redis:7-alpine
+    container_name: balkan-fv-redis-prod
+    volumes:
+      - balkan_fv_redis_prod_data:/data
+    networks:
+      - balkan-fv-prod-network
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    restart: unless-stopped
+
+volumes:
+  balkan_fv_postgres_prod_data:
+    name: balkan_fv_postgres_prod_data
+  balkan_fv_redis_prod_data:
+    name: balkan_fv_redis_prod_data
+  balkan_fv_storage_prod:
+    name: balkan_fv_storage_prod
+
+networks:
+  balkan-fv-prod-network:
+    name: balkan-fv-prod-network
+    driver: bridge

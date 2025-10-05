@@ -1,0 +1,67 @@
+version: '3.8'
+
+services:
+  balkan-fv-postgres-dev:
+    image: postgres:15-alpine
+    container_name: balkan-fv-postgres-dev
+    environment:
+      POSTGRES_DB: balkan_filevault_dev
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: devpassword
+    ports:
+      - "5434:5432"
+    volumes:
+      - balkan_fv_postgres_dev_data:/var/lib/postgresql/data
+      - ./backend/internal/database/migrations:/docker-entrypoint-initdb.d
+    networks:
+      - balkan-fv-dev-network
+
+  balkan-fv-backend-dev:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    container_name: balkan-fv-backend-dev
+    ports:
+      - "8082:8080"
+    environment:
+      DATABASE_URL: postgresql://postgres:devpassword@balkan-fv-postgres-dev:5432/balkan_filevault_dev?sslmode=disable
+      JWT_SECRET: dev-secret-key-balkan
+      PORT: 8080
+      ENV: development
+    volumes:
+      - ./backend:/app
+      - balkan_fv_storage_dev:/app/storage
+    networks:
+      - balkan-fv-dev-network
+    depends_on:
+      - balkan-fv-postgres-dev
+    command: air  # For hot reload in development
+
+  balkan-fv-frontend-dev:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    container_name: balkan-fv-frontend-dev
+    ports:
+      - "3002:3000"
+    environment:
+      VITE_API_URL: http://localhost:8082/api/v1
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - balkan-fv-dev-network
+    depends_on:
+      - balkan-fv-backend-dev
+    command: npm run dev
+
+volumes:
+  balkan_fv_postgres_dev_data:
+    name: balkan_fv_postgres_dev_data
+  balkan_fv_storage_dev:
+    name: balkan_fv_storage_dev
+
+networks:
+  balkan-fv-dev-network:
+    name: balkan-fv-dev-network
+    driver: bridge
